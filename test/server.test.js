@@ -59,6 +59,10 @@ test('serves nested ABR HLS manifests with no-store, hides secrets, and blocks t
     const segRes = await fetch(`${ctx.baseUrl}/hls/v0/seg_000001.ts`);
     assert.equal(segRes.status, 200);
 
+    const headVendor = await fetch(`${ctx.baseUrl}/vendor/hls.min.js`, { method: 'HEAD' });
+    assert.equal(headVendor.status, 200);
+    assert.equal(await headVendor.text(), '');
+
     const badPath = await fetch(`${ctx.baseUrl}/hls/v0/%2e%2e/%2e%2e/hls.min.js`);
     assert.ok(badPath.status === 400 || badPath.status === 404);
   } finally {
@@ -147,6 +151,34 @@ test('viewer passcode gate, SSE, chat bounds/rate-limit/moderation, and admin en
     assert.equal(ctx.store.getChatHistory().length, 0);
   } finally {
     abort.abort();
+    await ctx.app.close();
+    await fs.rm(ctx.tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('serves built React Native Web assets with proper cache headers and blocks static traversal', async () => {
+  const ctx = await setupServer();
+  try {
+    await fs.mkdir(path.join(ctx.tmpDir, 'public', 'assets'), { recursive: true });
+    await fs.writeFile(path.join(ctx.tmpDir, 'public', 'assets', 'index-abc123.js'), 'console.log("rnw");');
+
+    const rootRes = await fetch(`${ctx.baseUrl}/`);
+    assert.equal(rootRes.status, 200);
+    assert.equal(rootRes.headers.get('cache-control'), 'no-cache');
+    assert.ok((await rootRes.text()).includes('<h1>Live</h1>'));
+
+    const assetRes = await fetch(`${ctx.baseUrl}/assets/index-abc123.js`);
+    assert.equal(assetRes.status, 200);
+    assert.equal(assetRes.headers.get('cache-control'), 'public, max-age=31536000, immutable');
+    assert.match(assetRes.headers.get('content-type') || '', /application\/javascript/);
+
+    const headAsset = await fetch(`${ctx.baseUrl}/assets/index-abc123.js`, { method: 'HEAD' });
+    assert.equal(headAsset.status, 200);
+    assert.equal(await headAsset.text(), '');
+
+    const badStatic = await fetch(`${ctx.baseUrl}/assets/%2e%2e/%2e%2e/hls.min.js`);
+    assert.ok(badStatic.status === 403 || badStatic.status === 404);
+  } finally {
     await ctx.app.close();
     await fs.rm(ctx.tmpDir, { recursive: true, force: true });
   }

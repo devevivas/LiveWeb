@@ -87,25 +87,33 @@ test('cleanStreamDir removes nested variant folders and supervisor restarts clea
     onStatusChange: (status, details) => events.push({ status, details }),
   });
 
-  await supervisor.start();
-  assert.equal(spawned.length, 1);
+  try {
+    await supervisor.start();
+    assert.equal(spawned.length, 1);
 
-  spawned[0].proc.stderr.emit('data', Buffer.from('Stream #0:0: Video: h264, yuv420p, 1920x1080, 60 fps\n'));
-  spawned[0].proc.stdout.write(Buffer.from('FLV'));
-  await new Promise((r) => setTimeout(r, 30));
-  assert.equal(spawned.length, 2);
+    spawned[0].proc.stderr.emit('data', Buffer.from('Stream #0:0: Video: h264, yuv420p, 1920x1080, 60 fps\n'));
+    spawned[0].proc.stdout.write(Buffer.from('FLV-HEADER-'));
+    // Trigger immediate Stage 2 launch, then emit stdout during async mkdir before Stage 2 spawns
+    spawned[0].proc.stderr.emit('data', Buffer.from('Output #0, flv, to pipe:1\n'));
+    spawned[0].proc.stdout.write(Buffer.from('DURING-MKDIR'));
+    await new Promise((r) => setTimeout(r, 40));
+    assert.equal(spawned.length, 2);
 
-  await fs.mkdir(path.join(tmpDir, 'v0'), { recursive: true });
-  await fs.writeFile(path.join(tmpDir, 'master.m3u8'), '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=5000000\nv0/index.m3u8\n');
-  await fs.writeFile(path.join(tmpDir, 'v0', 'index.m3u8'), '#EXTM3U\n#EXTINF:2.0,\nseg_000001.ts\n');
-  await new Promise((r) => setTimeout(r, 50));
-  assert.ok(events.some((e) => e.status === 'live' && e.details.sourceHeight === 1080));
+    const pipedToStage2 = spawned[1].proc.stdin.read()?.toString('utf8') ?? '';
+    assert.equal(pipedToStage2, 'FLV-HEADER-DURING-MKDIR');
 
-  spawned[0].proc.emit('close', 0, null);
-  await new Promise((r) => setTimeout(r, 60));
-  assert.equal(events.at(-1).status, 'offline');
-  assert.equal(spawned.length, 3);
+    await fs.mkdir(path.join(tmpDir, 'v0'), { recursive: true });
+    await fs.writeFile(path.join(tmpDir, 'master.m3u8'), '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=5000000\nv0/index.m3u8\n');
+    await fs.writeFile(path.join(tmpDir, 'v0', 'index.m3u8'), '#EXTM3U\n#EXTINF:2.0,\nseg_000001.ts\n');
+    await new Promise((r) => setTimeout(r, 50));
+    assert.ok(events.some((e) => e.status === 'live' && e.details.sourceHeight === 1080));
 
-  await supervisor.stop();
-  await fs.rm(tmpDir, { recursive: true, force: true });
+    spawned[0].proc.emit('close', 0, null);
+    await new Promise((r) => setTimeout(r, 60));
+    assert.equal(events.at(-1).status, 'offline');
+    assert.equal(spawned.length, 3);
+  } finally {
+    await supervisor.stop();
+    await fs.rm(tmpDir, { recursive: true, force: true });
+  }
 });

@@ -7,11 +7,20 @@ import { constantTimeEqual, signViewerCookie, verifyBearerToken, verifyViewerCoo
 
 const MAX_JSON_BYTES = 16 * 1024;
 const HLS_PATH_RE = /^\/(master\.m3u8|v\d+\/index\.m3u8|v\d+\/seg_\d+\.ts)$/;
-const STATIC_ROUTES = {
-  '/': { file: 'index.html', contentType: 'text/html; charset=utf-8' },
-  '/index.html': { file: 'index.html', contentType: 'text/html; charset=utf-8' },
-  '/styles.css': { file: 'styles.css', contentType: 'text/css; charset=utf-8' },
-  '/app.js': { file: 'app.js', contentType: 'application/javascript; charset=utf-8' },
+const STATIC_MIME_TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.mjs': 'application/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.ico': 'image/x-icon',
+  '.woff2': 'font/woff2',
+  '.woff': 'font/woff',
 };
 
 class PayloadTooLargeError extends Error {}
@@ -89,6 +98,7 @@ function getLocalRtmpUrls(rtmpPort) {
 export function createAppServer({ config, store, publicDir, hlsJsPath }) {
   const sseClients = new Set();
   const resolvedStreamDir = path.resolve(config.streamDir);
+  const resolvedPublicDir = path.resolve(publicDir);
 
   function broadcast(event, data) {
     const frame = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
@@ -106,15 +116,21 @@ export function createAppServer({ config, store, publicDir, hlsJsPath }) {
     );
   }
 
-  async function handleStatic(res, filePath, contentType, cacheControl = 'no-cache') {
+  async function handleStatic(req, res, filePath, contentType, cacheControl = 'no-cache') {
     try {
+      const stat = await fs.stat(filePath);
+      if (!stat.isFile()) {
+        sendText(res, 404, 'Not found');
+        return;
+      }
       const content = await fs.readFile(filePath);
       res.writeHead(200, {
         'content-type': contentType,
+        'content-length': content.length,
         'cache-control': cacheControl,
         'x-content-type-options': 'nosniff',
       });
-      res.end(content);
+      res.end(req.method === 'HEAD' ? undefined : content);
     } catch (err) {
       if (err.code === 'ENOENT') {
         sendText(res, 404, 'Not found');
@@ -122,6 +138,36 @@ export function createAppServer({ config, store, publicDir, hlsJsPath }) {
       }
       sendText(res, 500, 'Failed to read asset');
     }
+  }
+
+  async function handlePublicAsset(req, res, pathname) {
+    let decodedPath;
+    try {
+      decodedPath = decodeURIComponent(pathname);
+    } catch {
+      sendText(res, 400, 'Invalid path encoding');
+      return;
+    }
+
+    const relPath = decodedPath === '/' ? 'index.html' : decodedPath.replace(/^\/+/, '');
+    if (!relPath) {
+      sendText(res, 404, 'Not found');
+      return;
+    }
+
+    const fullPath = path.resolve(resolvedPublicDir, relPath);
+    if (!fullPath.startsWith(resolvedPublicDir + path.sep)) {
+      sendText(res, 403, 'Forbidden');
+      return;
+    }
+
+    const ext = path.extname(fullPath).toLowerCase();
+    const contentType = STATIC_MIME_TYPES[ext] ?? 'application/octet-stream';
+    const cacheControl = relPath.startsWith('assets/')
+      ? 'public, max-age=31536000, immutable'
+      : 'no-cache';
+
+    await handleStatic(req, res, fullPath, contentType, cacheControl);
   }
 
   async function handleHls(req, res, pathname) {
@@ -172,14 +218,17 @@ export function createAppServer({ config, store, publicDir, hlsJsPath }) {
     const pathname = url.pathname;
     const method = req.method ?? 'GET';
 
-    if (method === 'GET' && pathname in STATIC_ROUTES) {
-      const route = STATIC_ROUTES[pathname];
-      await handleStatic(res, path.join(publicDir, route.file), route.contentType);
+    if ((method === 'GET' || method === 'HEAD') && pathname === '/vendor/hls.min.js') {
+      await handleStatic(req, res, hlsJsPath, 'application/javascript; charset=utf-8', 'public, max-age=86400');
       return;
     }
 
-    if (method === 'GET' && pathname === '/vendor/hls.min.js') {
-      await handleStatic(res, hlsJsPath, 'application/javascript; charset=utf-8', 'public, max-age=86400');
+    if (
+      (method === 'GET' || method === 'HEAD') &&
+      !pathname.startsWith('/api/') &&
+      !pathname.startsWith('/hls/')
+    ) {
+      await handlePublicAsset(req, res, pathname);
       return;
     }
 

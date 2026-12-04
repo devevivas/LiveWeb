@@ -15,6 +15,8 @@ npm install
 npm start
 ```
 
+`npm start` builds the React Native Web frontend (`client/`) into `dist/` and starts the Node.js + FFmpeg server. For frontend HMR development, run `npm start` in one terminal and `npm run dev` in another (Vite proxies `/api` and `/hls`).
+
 On startup, the terminal prints:
 - Viewer URL (`http://localhost:3000` and your LAN IP)
 - OBS Custom RTMP Server (`rtmp://localhost:1935/live`)

@@ -4,11 +4,21 @@
   "description": "Self-hosted OBS Studio live-streaming website with 720p-4K adaptive HLS playback and real-time chat",
   "type": "module",
   "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "prestart": "npm run build",
     "start": "node src/index.js",
     "test": "node --test test/*.test.js",
     "tunnel": "node scripts/tunnel.js"
   },
   "dependencies": {
-    "hls.js": "^1.5.17"
+    "hls.js": "^1.5.17",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-native-web": "^0.21.4"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^6.3.1",
+    "vite": "^8.4.1"
   }
 }
