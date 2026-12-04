@@ -5,13 +5,10 @@ import { HlsVideoSurface } from '../platform/HlsVideoSurface';
 /**
  * Adaptive HLS video player container built with React Native View and platform video surface.
  */
-export const HlsVideoPlayer = forwardRef(function HlsVideoPlayer(
-  { status, onQualityState },
-  ref,
-) {
+export const HlsVideoPlayer = forwardRef(function HlsVideoPlayer(props, ref) {
   return (
     <View style={styles.container}>
-      <HlsVideoSurface ref={ref} status={status} onQualityState={onQualityState} />
+      <HlsVideoSurface ref={ref} {...props} />
     </View>
   );
 });

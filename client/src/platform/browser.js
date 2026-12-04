@@ -29,6 +29,10 @@ export function subscribeToPath(listener) {
 
 export async function toggleElementFullscreen() {}
 
+export function subscribeFullscreenChange() {
+  return () => {};
+}
+
 export function subscribeKeyboardShortcuts() {
   return () => {};
 }

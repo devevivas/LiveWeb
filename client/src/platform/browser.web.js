@@ -57,7 +57,20 @@ export async function toggleElementFullscreen(targetRef) {
   }
 }
 
-export function subscribeKeyboardShortcuts({ onMute, onFullscreen, onTheater }) {
+export function subscribeFullscreenChange(listener) {
+  if (typeof document === 'undefined') return () => {};
+  const handler = () => listener(Boolean(document.fullscreenElement));
+  document.addEventListener('fullscreenchange', handler);
+  return () => document.removeEventListener('fullscreenchange', handler);
+}
+
+export function subscribeKeyboardShortcuts({
+  onMute,
+  onFullscreen,
+  onTheater,
+  onPlayPause,
+  onVolumeStep,
+}) {
   if (typeof window === 'undefined') return () => {};
   const handleKeyDown = (ev) => {
     const target = ev.target;
@@ -72,6 +85,15 @@ export function subscribeKeyboardShortcuts({ onMute, onFullscreen, onTheater }) 
       onFullscreen?.();
     } else if (key === 't') {
       onTheater?.();
+    } else if (key === ' ' || key === 'k') {
+      ev.preventDefault();
+      onPlayPause?.();
+    } else if (ev.key === 'ArrowUp') {
+      ev.preventDefault();
+      onVolumeStep?.(0.1);
+    } else if (ev.key === 'ArrowDown') {
+      ev.preventDefault();
+      onVolumeStep?.(-0.1);
     }
   };
   window.addEventListener('keydown', handleKeyDown);
