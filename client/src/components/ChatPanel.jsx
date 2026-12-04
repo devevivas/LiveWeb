@@ -2,6 +2,7 @@ import { memo, useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { readStorage, writeStorage } from '../platform/storage';
 import { colors, radii, sharedStyles } from '../styles/theme';
+import { ArrowDownIcon, CloseIcon, SendIcon, TrashIcon } from './Icons';
 
 const AUTHOR_KEY = 'liveweb.author';
 
@@ -22,9 +23,13 @@ const ChatRow = memo(function ChatRow({ msg, canModerate, onDeleteMessage }) {
           accessibilityRole="button"
           accessibilityLabel="Delete message"
           onPress={() => void onDeleteMessage(msg.id)}
-          style={styles.deleteBtn}
+          style={({ hovered, pressed }) => [
+            styles.deleteBtn,
+            hovered && sharedStyles.iconBtnHovered,
+            pressed && sharedStyles.btnPressed,
+          ]}
         >
-          <Text style={styles.deleteBtnText}>✕</Text>
+          <CloseIcon size={13} color={colors.muted} />
         </Pressable>
       ) : null}
     </View>
@@ -32,7 +37,7 @@ const ChatRow = memo(function ChatRow({ msg, canModerate, onDeleteMessage }) {
 });
 
 /**
- * Live chat panel with auto-stick scrolling, unread pill, rate-limit feedback, and admin moderation.
+ * Minimalist live chat panel with SVG icon controls, auto-stick scrolling, and admin moderation.
  */
 export function ChatPanel({
   chat,
@@ -104,15 +109,15 @@ export function ChatPanel({
         {adminToken ? (
           <Pressable
             accessibilityRole="button"
+            accessibilityLabel="Clear chat"
             onPress={() => void onClearChat()}
-            style={({ pressed }) => [
-              sharedStyles.btn,
-              sharedStyles.btnGhost,
-              sharedStyles.btnXs,
+            style={({ hovered, pressed }) => [
+              sharedStyles.iconBtn,
+              hovered && sharedStyles.iconBtnHovered,
               pressed && sharedStyles.btnPressed,
             ]}
           >
-            <Text style={[sharedStyles.btnText, sharedStyles.btnTextXs]}>Clear</Text>
+            <TrashIcon size={15} color={colors.muted} />
           </Pressable>
         ) : null}
       </View>
@@ -143,10 +148,12 @@ export function ChatPanel({
         {unreadBelow ? (
           <Pressable
             accessibilityRole="button"
+            accessibilityLabel="Jump to latest messages"
             onPress={scrollToBottom}
             style={({ pressed }) => [styles.unreadPill, pressed && sharedStyles.btnPressed]}
           >
-            <Text style={styles.unreadPillText}>New messages below ↓</Text>
+            <ArrowDownIcon size={13} color={colors.text} />
+            <Text style={styles.unreadPillText}>New messages</Text>
           </Pressable>
         ) : null}
       </View>
@@ -176,14 +183,14 @@ export function ChatPanel({
           />
           <Pressable
             accessibilityRole="button"
+            accessibilityLabel="Send message"
             onPress={() => void handleSubmit()}
             style={({ pressed }) => [
-              sharedStyles.btn,
-              sharedStyles.btnPrimary,
+              styles.sendBtn,
               pressed && sharedStyles.btnPressed,
             ]}
           >
-            <Text style={sharedStyles.btnText}>Send</Text>
+            <SendIcon size={16} color={colors.text} />
           </Pressable>
         </View>
 
@@ -210,15 +217,15 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingVertical: 12,
+    paddingVertical: 10,
     paddingHorizontal: 14,
     borderBottomWidth: 1,
     borderBottomColor: colors.border,
   },
   headerTitle: {
     color: colors.text,
-    fontSize: 15,
-    fontWeight: '700',
+    fontSize: 14,
+    fontWeight: '600',
   },
   feedWrap: {
     flex: 1,
@@ -242,31 +249,33 @@ const styles = StyleSheet.create({
   chatText: {
     flex: 1,
     color: colors.text,
-    fontSize: 14,
+    fontSize: 13,
     lineHeight: 19,
   },
   chatAuthor: {
-    fontWeight: '700',
+    fontWeight: '600',
     color: colors.author,
   },
   chatSystem: {
     flex: 1,
     color: colors.muted,
     fontStyle: 'italic',
-    fontSize: 13,
+    fontSize: 12,
   },
   deleteBtn: {
-    paddingHorizontal: 4,
-    paddingVertical: 2,
-  },
-  deleteBtnText: {
-    color: colors.muted,
-    fontSize: 12,
+    width: 24,
+    height: 24,
+    borderRadius: radii.sm,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   unreadPill: {
     position: 'absolute',
     bottom: 10,
     alignSelf: 'center',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
     paddingVertical: 6,
     paddingHorizontal: 12,
     borderRadius: radii.pill,
@@ -286,9 +295,18 @@ const styles = StyleSheet.create({
   messageRow: {
     flexDirection: 'row',
     gap: 8,
+    alignItems: 'center',
   },
   messageInput: {
     flex: 1,
     minWidth: 0,
+  },
+  sendBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: radii.sm,
+    backgroundColor: colors.accent,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });

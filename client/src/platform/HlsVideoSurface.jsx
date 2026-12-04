@@ -6,9 +6,12 @@ import { View } from 'react-native';
  */
 export const HlsVideoSurface = forwardRef(function HlsVideoSurface(_, ref) {
   useImperativeHandle(ref, () => ({
+    togglePlay() {},
     setQualityLevel() {},
     jumpToLive() {},
     toggleMute() {},
+    setVolume() {},
+    setMuted() {},
     async togglePiP() {},
     getLatencySeconds() {
       return null;

@@ -2,26 +2,48 @@ import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react';
 
 const HLS_URL = '/hls/master.m3u8';
 
+function clampVolume(value) {
+  if (!Number.isFinite(value)) return 0.8;
+  return Math.min(1, Math.max(0, value));
+}
+
 /**
- * Web HLS video surface backed by lazy-loaded hls.js and Safari native HLS fallback.
+ * Web HLS video surface backed by lazy-loaded hls.js and Safari native HLS fallback,
+ * synchronized with custom React Native playback, resolution, and volume controls.
  */
 export const HlsVideoSurface = forwardRef(function HlsVideoSurface(
-  { status, onQualityState },
+  {
+    status,
+    volume = 0.8,
+    muted = false,
+    preferredHeight = null,
+    onQualityState,
+    onPlaybackState,
+    onAudioChange,
+    onAutoplayMuted,
+  },
   ref,
 ) {
   const videoRef = useRef(null);
   const hlsRef = useRef(null);
   const retryTimerRef = useRef(null);
   const statusRef = useRef(status);
+  const preferredHeightRef = useRef(preferredHeight);
+  const volumeRef = useRef(clampVolume(volume));
+  const mutedRef = useRef(Boolean(muted));
+
   statusRef.current = status;
+  preferredHeightRef.current = preferredHeight;
+  volumeRef.current = clampVolume(volume);
+  mutedRef.current = Boolean(muted);
 
   const syncQualityState = () => {
     const hls = hlsRef.current;
     if (!hls || !hls.levels) {
-      onQualityState({ levels: [], currentLevel: -1, autoLevelEnabled: true });
+      onQualityState?.({ levels: [], currentLevel: -1, autoLevelEnabled: true });
       return;
     }
-    onQualityState({
+    onQualityState?.({
       levels: hls.levels.map((lvl, index) => ({
         index,
         height: lvl.height || 0,
@@ -30,6 +52,36 @@ export const HlsVideoSurface = forwardRef(function HlsVideoSurface(
       currentLevel: hls.currentLevel,
       autoLevelEnabled: hls.autoLevelEnabled,
     });
+  };
+
+  const applyAudioProps = (video) => {
+    if (!video) return;
+    const nextVol = volumeRef.current;
+    const nextMuted = mutedRef.current;
+    if (Math.abs(video.volume - nextVol) > 0.005) {
+      video.volume = nextVol;
+    }
+    if (video.muted !== nextMuted) {
+      video.muted = nextMuted;
+    }
+  };
+
+  const attemptAutoplay = async (video) => {
+    if (!video) return;
+    applyAudioProps(video);
+    try {
+      await video.play();
+      onAutoplayMuted?.(false);
+    } catch {
+      video.muted = true;
+      try {
+        await video.play();
+        onAutoplayMuted?.(true);
+        onAudioChange?.({ volume: video.volume, muted: true });
+      } catch {
+        onPlaybackState?.({ playing: false });
+      }
+    }
   };
 
   const destroyPlayer = () => {
@@ -46,7 +98,8 @@ export const HlsVideoSurface = forwardRef(function HlsVideoSurface(
       video.removeAttribute('src');
       video.load();
     }
-    onQualityState({ levels: [], currentLevel: -1, autoLevelEnabled: true });
+    onPlaybackState?.({ playing: false });
+    onQualityState?.({ levels: [], currentLevel: -1, autoLevelEnabled: true });
   };
 
   const startPlayback = async (isCancelled = () => false) => {
@@ -73,8 +126,15 @@ export const HlsVideoSurface = forwardRef(function HlsVideoSurface(
       hls.attachMedia(video);
 
       hls.on(Hls.Events.MANIFEST_PARSED, () => {
+        const pref = preferredHeightRef.current;
+        if (pref && hls.levels?.length) {
+          const matchIdx = hls.levels.findIndex((lvl) => lvl.height === pref);
+          if (matchIdx !== -1) {
+            hls.currentLevel = matchIdx;
+          }
+        }
         syncQualityState();
-        video.play().catch(() => {});
+        void attemptAutoplay(video);
       });
 
       hls.on(Hls.Events.LEVEL_SWITCHED, () => {
@@ -100,9 +160,31 @@ export const HlsVideoSurface = forwardRef(function HlsVideoSurface(
 
     if (video.canPlayType('application/vnd.apple.mpegurl')) {
       video.src = srcUrl;
-      video.play().catch(() => {});
+      void attemptAutoplay(video);
     }
   };
+
+  useEffect(() => {
+    applyAudioProps(videoRef.current);
+  }, [volume, muted]);
+
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video) return undefined;
+    const handlePlay = () => onPlaybackState?.({ playing: true });
+    const handlePause = () => onPlaybackState?.({ playing: false });
+    const handleVolume = () => {
+      onAudioChange?.({ volume: video.volume, muted: video.muted });
+    };
+    video.addEventListener('play', handlePlay);
+    video.addEventListener('pause', handlePause);
+    video.addEventListener('volumechange', handleVolume);
+    return () => {
+      video.removeEventListener('play', handlePlay);
+      video.removeEventListener('pause', handlePause);
+      video.removeEventListener('volumechange', handleVolume);
+    };
+  }, [onAudioChange, onPlaybackState]);
 
   useEffect(() => {
     let cancelled = false;
@@ -122,6 +204,15 @@ export const HlsVideoSurface = forwardRef(function HlsVideoSurface(
   useEffect(() => () => destroyPlayer(), []);
 
   useImperativeHandle(ref, () => ({
+    togglePlay() {
+      const video = videoRef.current;
+      if (!video || statusRef.current !== 'live') return;
+      if (video.paused) {
+        video.play().catch(() => {});
+      } else {
+        video.pause();
+      }
+    },
     setQualityLevel(levelIndex) {
       const hls = hlsRef.current;
       if (!hls) return;
@@ -138,6 +229,21 @@ export const HlsVideoSurface = forwardRef(function HlsVideoSurface(
       const video = videoRef.current;
       if (!video) return;
       video.muted = !video.muted;
+      if (!video.muted && video.volume === 0) {
+        video.volume = 0.5;
+      }
+    },
+    setVolume(nextVol) {
+      const video = videoRef.current;
+      const clamped = clampVolume(nextVol);
+      if (!video) return;
+      video.volume = clamped;
+      video.muted = clamped === 0;
+    },
+    setMuted(nextMuted) {
+      const video = videoRef.current;
+      if (!video) return;
+      video.muted = Boolean(nextMuted);
     },
     async togglePiP() {
       const video = videoRef.current;
@@ -164,9 +270,7 @@ export const HlsVideoSurface = forwardRef(function HlsVideoSurface(
     <video
       ref={videoRef}
       playsInline
-      controls
       autoPlay
-      muted
       style={videoElementStyle}
     />
   );
