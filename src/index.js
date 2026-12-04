@@ -68,8 +68,10 @@ async function main() {
   const lanIps = getLanAddresses();
   console.log('\n=== LiveWeb OBS Stream Server Ready ===');
   console.log(`Viewer (Local):     http://localhost:${addr.port}`);
+  console.log(`OBS Config (Local): http://localhost:${addr.port}/obs`);
   for (const ip of lanIps) {
     console.log(`Viewer (LAN):       http://${ip}:${addr.port}`);
+    console.log(`OBS Config (LAN):   http://${ip}:${addr.port}/obs`);
   }
   console.log(`OBS Custom Server:  rtmp://localhost:${config.rtmpPort}/live`);
   console.log(`OBS Stream Key:     ${config.streamKey}`);

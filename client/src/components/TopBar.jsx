@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
-import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
-import { colors, radii, sharedStyles } from '../styles/theme';
+import { Animated, StyleSheet, Text, View } from 'react-native';
+import { colors, radii } from '../styles/theme';
 import { formatDuration, formatHeightLabel } from '../utils/format';
 
 /**
- * Top bar displaying stream status, title/subtitle, resolution/uptime/viewer chips, and Broadcaster Setup button.
- * @param {{ stream: object | null, onOpenSetup: () => void }} props
+ * Top bar displaying stream status, title/subtitle, resolution, uptime, and live viewer count.
+ * @param {{ stream: object | null }} props
  */
-export function TopBar({ stream, onOpenSetup }) {
+export function TopBar({ stream }) {
   const status = stream?.status || 'offline';
   const [uptimeText, setUptimeText] = useState('00:00:00');
   const pulseAnim = useRef(new Animated.Value(1)).current;
@@ -99,18 +99,6 @@ export function TopBar({ stream, onOpenSetup }) {
         <View style={styles.metaChip}>
           <Text style={styles.metaChipText}>{`${stream?.viewerCount ?? 0} watching`}</Text>
         </View>
-
-        <Pressable
-          accessibilityRole="button"
-          onPress={onOpenSetup}
-          style={({ pressed }) => [
-            sharedStyles.btn,
-            sharedStyles.btnSecondary,
-            pressed && sharedStyles.btnPressed,
-          ]}
-        >
-          <Text style={sharedStyles.btnText}>Broadcaster Setup</Text>
-        </Pressable>
       </View>
     </View>
   );

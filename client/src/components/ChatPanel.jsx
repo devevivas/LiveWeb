@@ -1,24 +1,35 @@
-import { useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { readStorage, writeStorage } from '../platform/storage';
 import { colors, radii, sharedStyles } from '../styles/theme';
 
 const AUTHOR_KEY = 'liveweb.author';
 
-function readStoredAuthor() {
-  try {
-    return window.localStorage.getItem(AUTHOR_KEY) || '';
-  } catch {
-    return '';
-  }
-}
+const ChatRow = memo(function ChatRow({ msg, canModerate, onDeleteMessage }) {
+  return (
+    <View style={styles.chatItem}>
+      {msg.kind === 'user' ? (
+        <Text style={styles.chatText}>
+          <Text style={styles.chatAuthor}>{`${msg.author} `}</Text>
+          <Text>{msg.text}</Text>
+        </Text>
+      ) : (
+        <Text style={styles.chatSystem}>{msg.text}</Text>
+      )}
 
-function writeStoredAuthor(author) {
-  try {
-    window.localStorage.setItem(AUTHOR_KEY, author);
-  } catch {
-    // Ignore restricted storage
-  }
-}
+      {canModerate && msg.kind === 'user' ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Delete message"
+          onPress={() => void onDeleteMessage(msg.id)}
+          style={styles.deleteBtn}
+        >
+          <Text style={styles.deleteBtnText}>✕</Text>
+        </Pressable>
+      ) : null}
+    </View>
+  );
+});
 
 /**
  * Live chat panel with auto-stick scrolling, unread pill, rate-limit feedback, and admin moderation.
@@ -32,7 +43,7 @@ export function ChatPanel({
   onDeleteMessage,
   onClearChat,
 }) {
-  const [author, setAuthor] = useState(readStoredAuthor);
+  const [author, setAuthor] = useState(() => readStorage(AUTHOR_KEY, 'local'));
   const [messageText, setMessageText] = useState('');
   const [error, setError] = useState('');
   const [unreadBelow, setUnreadBelow] = useState(false);
@@ -72,7 +83,7 @@ export function ChatPanel({
       return;
     }
     setError('');
-    writeStoredAuthor(trimmedAuthor);
+    writeStorage(AUTHOR_KEY, trimmedAuthor, 'local');
     const res = await onSendMessage(trimmedAuthor, trimmedText);
     if (!res.ok) {
       setError(res.error || 'Could not send message');
@@ -120,27 +131,12 @@ export function ChatPanel({
           }}
         >
           {chat.map((msg) => (
-            <View key={msg.id} style={styles.chatItem}>
-              {msg.kind === 'user' ? (
-                <Text style={styles.chatText}>
-                  <Text style={styles.chatAuthor}>{`${msg.author} `}</Text>
-                  <Text>{msg.text}</Text>
-                </Text>
-              ) : (
-                <Text style={styles.chatSystem}>{msg.text}</Text>
-              )}
-
-              {adminToken && msg.kind === 'user' ? (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="Delete message"
-                  onPress={() => void onDeleteMessage(msg.id)}
-                  style={styles.deleteBtn}
-                >
-                  <Text style={styles.deleteBtnText}>✕</Text>
-                </Pressable>
-              ) : null}
-            </View>
+            <ChatRow
+              key={msg.id}
+              msg={msg}
+              canModerate={Boolean(adminToken)}
+              onDeleteMessage={onDeleteMessage}
+            />
           ))}
         </ScrollView>
 

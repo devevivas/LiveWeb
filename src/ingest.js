@@ -419,7 +419,7 @@ export function createIngestSupervisor(options) {
         stage2.stdin.write(chunk);
         return;
       }
-      if (!stage2Launched) {
+      if (!stage2) {
         if (bufferedBytes + chunk.length <= MAX_PROBE_BUFFER_BYTES) {
           pendingChunks.push(chunk);
           bufferedBytes += chunk.length;

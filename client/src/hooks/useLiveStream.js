@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { subscribeStreamEvents } from '../platform/events';
+import { readStorage, writeStorage } from '../platform/storage';
 
 const ADMIN_TOKEN_KEY = 'liveweb.adminToken';
 
@@ -13,26 +15,6 @@ async function requestJson(url, options = {}) {
   return { ok: res.ok, status: res.status, data };
 }
 
-function readStoredAdminToken() {
-  try {
-    return window.sessionStorage.getItem(ADMIN_TOKEN_KEY) || '';
-  } catch {
-    return '';
-  }
-}
-
-function writeStoredAdminToken(token) {
-  try {
-    if (token) {
-      window.sessionStorage.setItem(ADMIN_TOKEN_KEY, token);
-    } else {
-      window.sessionStorage.removeItem(ADMIN_TOKEN_KEY);
-    }
-  } catch {
-    // Ignore restricted storage environments
-  }
-}
-
 /**
  * Manages live stream state, SSE subscription, passcode gate, chat, and admin actions.
  */
@@ -40,44 +22,39 @@ export function useLiveStream() {
   const [stream, setStream] = useState(null);
   const [chat, setChat] = useState([]);
   const [passcodeRequired, setPasscodeRequired] = useState(false);
-  const [adminToken, setAdminToken] = useState(readStoredAdminToken);
+  const [adminToken, setAdminToken] = useState(() => readStorage(ADMIN_TOKEN_KEY, 'session'));
   const [adminObsInfo, setAdminObsInfo] = useState(null);
-  const eventSourceRef = useRef(null);
+  const closeEventsRef = useRef(null);
 
   const closeEvents = useCallback(() => {
-    if (eventSourceRef.current) {
-      eventSourceRef.current.close();
-      eventSourceRef.current = null;
+    if (closeEventsRef.current) {
+      closeEventsRef.current();
+      closeEventsRef.current = null;
     }
   }, []);
 
   const connectEvents = useCallback(() => {
     closeEvents();
-    const es = new EventSource('/api/events');
-    eventSourceRef.current = es;
-
-    es.addEventListener('init', (ev) => {
-      const payload = JSON.parse(ev.data);
-      setStream(payload.stream);
-      setChat(Array.isArray(payload.chat) ? payload.chat : []);
-    });
-
-    es.addEventListener('status', (ev) => {
-      setStream(JSON.parse(ev.data));
-    });
-
-    es.addEventListener('chat', (ev) => {
-      const msg = JSON.parse(ev.data);
-      setChat((prev) => [...prev, msg]);
-    });
-
-    es.addEventListener('chat-delete', (ev) => {
-      const { id } = JSON.parse(ev.data);
-      setChat((prev) => prev.filter((item) => item.id !== id));
-    });
-
-    es.addEventListener('chat-clear', () => {
-      setChat([]);
+    closeEventsRef.current = subscribeStreamEvents('/api/events', {
+      init: (payload) => {
+        if (!payload) return;
+        setStream(payload.stream);
+        setChat(Array.isArray(payload.chat) ? payload.chat : []);
+      },
+      status: (nextStream) => {
+        if (nextStream) setStream(nextStream);
+      },
+      chat: (msg) => {
+        if (msg) setChat((prev) => [...prev, msg]);
+      },
+      'chat-delete': (payload) => {
+        if (payload?.id) {
+          setChat((prev) => prev.filter((item) => item.id !== payload.id));
+        }
+      },
+      'chat-clear': () => {
+        setChat([]);
+      },
     });
   }, [closeEvents]);
 
@@ -86,34 +63,45 @@ export function useLiveStream() {
     if (!trimmed) {
       return { ok: false, error: 'Admin token is required' };
     }
-    const res = await requestJson('/api/admin/obs', {
-      headers: { authorization: `Bearer ${trimmed}` },
-    });
+    const headers = { authorization: `Bearer ${trimmed}` };
+    const res = await requestJson('/api/admin/obs', { headers });
     if (!res.ok) {
-      writeStoredAdminToken('');
+      writeStorage(ADMIN_TOKEN_KEY, '', 'session');
       setAdminToken('');
       setAdminObsInfo(null);
       return { ok: false, error: silent ? '' : 'Invalid admin token' };
     }
-    writeStoredAdminToken(trimmed);
+    writeStorage(ADMIN_TOKEN_KEY, trimmed, 'session');
     setAdminToken(trimmed);
     setAdminObsInfo(res.data);
+
+    const statusRes = await requestJson('/api/status', { headers });
+    if (statusRes.ok && statusRes.data) {
+      setStream(statusRes.data.stream);
+      setChat(Array.isArray(statusRes.data.chat) ? statusRes.data.chat : []);
+    }
+
     return { ok: true, data: res.data };
   }, []);
 
   const bootstrap = useCallback(async () => {
     const res = await requestJson('/api/status');
+    const storedToken = readStorage(ADMIN_TOKEN_KEY, 'session');
+
     if (res.status === 401) {
       setPasscodeRequired(true);
+      if (storedToken) {
+        void unlockAdmin(storedToken, true);
+      }
       return;
     }
     if (!res.ok || !res.data) return;
+
     setPasscodeRequired(false);
     setStream(res.data.stream);
     setChat(Array.isArray(res.data.chat) ? res.data.chat : []);
     connectEvents();
 
-    const storedToken = readStoredAdminToken();
     if (storedToken) {
       void unlockAdmin(storedToken, true);
     }
@@ -123,12 +111,6 @@ export function useLiveStream() {
     void bootstrap();
     return () => closeEvents();
   }, [bootstrap, closeEvents]);
-
-  useEffect(() => {
-    if (stream?.title) {
-      document.title = `${stream.title} — LiveWeb`;
-    }
-  }, [stream?.title]);
 
   const submitPasscode = useCallback(async (passcode) => {
     const res = await requestJson('/api/auth', {
@@ -185,11 +167,14 @@ export function useLiveStream() {
     if (!res.ok) {
       return { ok: false, error: res.data?.error || 'Failed to save stream info' };
     }
+    if (res.data) {
+      setStream((prev) => (prev ? { ...prev, ...res.data } : res.data));
+    }
     return { ok: true };
   }, [adminToken]);
 
   const lockAdmin = useCallback(() => {
-    writeStoredAdminToken('');
+    writeStorage(ADMIN_TOKEN_KEY, '', 'session');
     setAdminToken('');
     setAdminObsInfo(null);
   }, []);

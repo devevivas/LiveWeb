@@ -19,9 +19,10 @@ npm start
 
 On startup, the terminal prints:
 - Viewer URL (`http://localhost:3000` and your LAN IP)
+- OBS Configuration Page URL (`http://localhost:3000/obs` and your LAN IP)
 - OBS Custom RTMP Server (`rtmp://localhost:1935/live`)
 - OBS Stream Key (default `obs-stream`, customize with `STREAM_KEY=...`)
-- Admin Token (used in the **Broadcaster Setup** modal for live title edits & chat moderation)
+- Admin Token (used on the `/obs` configuration page for OBS credentials, live title edits, & chat moderation)
 
 ## OBS Studio Setup (720p–4K)
 

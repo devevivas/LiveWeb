@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { subscribeKeyboardShortcuts, toggleElementFullscreen } from '../platform/browser';
 import { colors, radii, sharedStyles } from '../styles/theme';
 import { formatBitrateKbps, formatHeightLabel } from '../utils/format';
 import { HlsVideoPlayer } from './HlsVideoPlayer';
@@ -36,36 +37,14 @@ export function VideoStage({ stream, theater, onToggleTheater }) {
   }, [status]);
 
   const toggleFullscreen = useCallback(async () => {
-    try {
-      if (document.fullscreenElement) {
-        await document.exitFullscreen();
-      } else if (frameRef.current?.requestFullscreen) {
-        await frameRef.current.requestFullscreen();
-      }
-    } catch {
-      // Ignore fullscreen rejections
-    }
+    await toggleElementFullscreen(frameRef);
   }, []);
 
-  useEffect(() => {
-    const handleKeyDown = (ev) => {
-      const target = ev.target;
-      const tag = target?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target?.isContentEditable) {
-        return;
-      }
-      const key = ev.key.toLowerCase();
-      if (key === 'm') {
-        playerRef.current?.toggleMute();
-      } else if (key === 'f') {
-        void toggleFullscreen();
-      } else if (key === 't') {
-        onToggleTheater();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [onToggleTheater, toggleFullscreen]);
+  useEffect(() => subscribeKeyboardShortcuts({
+    onMute: () => playerRef.current?.toggleMute(),
+    onFullscreen: () => void toggleFullscreen(),
+    onTheater: onToggleTheater,
+  }), [onToggleTheater, toggleFullscreen]);
 
   const sortedLevels = useMemo(
     () => [...qualityState.levels].sort((a, b) => b.height - a.height),
