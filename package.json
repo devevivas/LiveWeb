@@ -1,0 +1,14 @@
+{
+  "name": "liveweb",
+  "version": "1.0.0",
+  "description": "Self-hosted OBS Studio live-streaming website with 720p-4K adaptive HLS playback and real-time chat",
+  "type": "module",
+  "scripts": {
+    "start": "node src/index.js",
+    "test": "node --test test/*.test.js",
+    "tunnel": "node scripts/tunnel.js"
+  },
+  "dependencies": {
+    "hls.js": "^1.5.17"
+  }
+}
