@@ -167,6 +167,16 @@ test('serves built React Native Web assets with proper cache headers and blocks 
     assert.equal(rootRes.headers.get('cache-control'), 'no-cache');
     assert.ok((await rootRes.text()).includes('<h1>Live</h1>'));
 
+    for (const spaRoute of ['/obs', '/obs/', '/setup']) {
+      const spaRes = await fetch(`${ctx.baseUrl}${spaRoute}`);
+      assert.equal(spaRes.status, 200);
+      assert.equal(spaRes.headers.get('cache-control'), 'no-cache');
+      assert.ok((await spaRes.text()).includes('<h1>Live</h1>'));
+    }
+
+    const missingRoute = await fetch(`${ctx.baseUrl}/nonexistent-page`);
+    assert.equal(missingRoute.status, 404);
+
     const assetRes = await fetch(`${ctx.baseUrl}/assets/index-abc123.js`);
     assert.equal(assetRes.status, 200);
     assert.equal(assetRes.headers.get('cache-control'), 'public, max-age=31536000, immutable');

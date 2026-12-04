@@ -7,6 +7,7 @@ import { constantTimeEqual, signViewerCookie, verifyBearerToken, verifyViewerCoo
 
 const MAX_JSON_BYTES = 16 * 1024;
 const HLS_PATH_RE = /^\/(master\.m3u8|v\d+\/index\.m3u8|v\d+\/seg_\d+\.ts)$/;
+const SPA_ROUTES = new Set(['/', '/obs', '/setup']);
 const STATIC_MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'application/javascript; charset=utf-8',
@@ -149,7 +150,10 @@ export function createAppServer({ config, store, publicDir, hlsJsPath }) {
       return;
     }
 
-    const relPath = decodedPath === '/' ? 'index.html' : decodedPath.replace(/^\/+/, '');
+    const normalizedRoute = decodedPath.length > 1 ? decodedPath.replace(/\/+$/, '') : decodedPath;
+    const relPath = SPA_ROUTES.has(normalizedRoute)
+      ? 'index.html'
+      : decodedPath.replace(/^\/+/, '');
     if (!relPath) {
       sendText(res, 404, 'Not found');
       return;
