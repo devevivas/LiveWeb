@@ -1,20 +1,23 @@
-import { useCallback, useState } from 'react';
-import { StyleSheet, View, useWindowDimensions } from 'react-native';
-import { ChatPanel } from './components/ChatPanel';
-import { PasscodeModal } from './components/PasscodeModal';
-import { SetupModal } from './components/SetupModal';
-import { TopBar } from './components/TopBar';
-import { VideoStage } from './components/VideoStage';
+import { Suspense, lazy, useCallback, useEffect, useState } from 'react';
+import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import { useLiveStream } from './hooks/useLiveStream';
+import { ViewerPage } from './pages/ViewerPage';
+import { getCurrentPath, navigateToPath, setPageTitle, subscribeToPath } from './platform/browser';
 import { colors } from './styles/theme';
 
+const ObsConfigPage = lazy(() => import('./pages/ObsConfigPage'));
+
+function isObsRoute(routePath) {
+  return routePath === '/obs' || routePath === '/setup';
+}
+
 /**
- * Root React Native Web application shell for LiveWeb OBS streaming & live chat.
+ * Root React Native application shell routing between the Viewer page (/) and OBS Configuration page (/obs).
  */
 export default function App() {
-  const { width, height } = useWindowDimensions();
-  const [theater, setTheater] = useState(false);
-  const [setupOpen, setSetupOpen] = useState(false);
+  const [routePath, setRoutePath] = useState(getCurrentPath);
+
+  useEffect(() => subscribeToPath(setRoutePath), []);
 
   const {
     stream,
@@ -31,86 +34,60 @@ export default function App() {
     updateStreamMeta,
   } = useLiveStream();
 
-  const toggleTheater = useCallback(() => {
-    setTheater((prev) => !prev);
+  const navigateViewer = useCallback(() => {
+    navigateToPath('/');
   }, []);
 
-  const isDesktopSplit = width >= 960 && !theater;
-  const desktopChatHeight = Math.max(420, height - 96);
+  useEffect(() => {
+    if (isObsRoute(routePath)) {
+      setPageTitle('OBS Studio Configuration — LiveWeb');
+      return;
+    }
+    setPageTitle(`${stream?.title || 'Live OBS Broadcast'} — LiveWeb`);
+  }, [routePath, stream?.title]);
+
+  if (isObsRoute(routePath)) {
+    return (
+      <Suspense
+        fallback={
+          <View style={styles.loadingShell}>
+            <ActivityIndicator size="large" color={colors.accent} />
+          </View>
+        }
+      >
+        <ObsConfigPage
+          stream={stream}
+          adminToken={adminToken}
+          adminObsInfo={adminObsInfo}
+          onNavigateViewer={navigateViewer}
+          onUnlockAdmin={unlockAdmin}
+          onLockAdmin={lockAdmin}
+          onSaveMeta={updateStreamMeta}
+        />
+      </Suspense>
+    );
+  }
 
   return (
-    <View style={styles.appShell}>
-      <TopBar stream={stream} onOpenSetup={() => setSetupOpen(true)} />
-
-      <View
-        style={[
-          styles.workspace,
-          isDesktopSplit ? styles.workspaceRow : styles.workspaceStacked,
-        ]}
-      >
-        <View style={styles.stageWrap}>
-          <VideoStage stream={stream} theater={theater} onToggleTheater={toggleTheater} />
-        </View>
-
-        <View style={isDesktopSplit ? styles.chatDesktopWrap : styles.chatStackedWrap}>
-          <ChatPanel
-            chat={chat}
-            adminToken={adminToken}
-            compactHeight={!isDesktopSplit}
-            panelHeight={isDesktopSplit ? desktopChatHeight : undefined}
-            onSendMessage={sendChatMessage}
-            onDeleteMessage={deleteChatMessage}
-            onClearChat={clearChat}
-          />
-        </View>
-      </View>
-
-      <PasscodeModal visible={passcodeRequired} onSubmitPasscode={submitPasscode} />
-
-      <SetupModal
-        visible={setupOpen}
-        stream={stream}
-        adminToken={adminToken}
-        adminObsInfo={adminObsInfo}
-        onClose={() => setSetupOpen(false)}
-        onUnlockAdmin={unlockAdmin}
-        onLockAdmin={lockAdmin}
-        onSaveMeta={updateStreamMeta}
-      />
-    </View>
+    <ViewerPage
+      stream={stream}
+      chat={chat}
+      passcodeRequired={passcodeRequired}
+      adminToken={adminToken}
+      onSubmitPasscode={submitPasscode}
+      onSendChatMessage={sendChatMessage}
+      onDeleteChatMessage={deleteChatMessage}
+      onClearChat={clearChat}
+    />
   );
 }
 
 const styles = StyleSheet.create({
-  appShell: {
+  loadingShell: {
     flex: 1,
     minHeight: '100%',
     backgroundColor: colors.bg,
-  },
-  workspace: {
-    flex: 1,
-    gap: 16,
-    padding: 16,
-  },
-  workspaceRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    paddingHorizontal: 20,
-    paddingBottom: 20,
-  },
-  workspaceStacked: {
-    flexDirection: 'column',
-  },
-  stageWrap: {
-    flex: 1,
-    minWidth: 0,
-    width: '100%',
-  },
-  chatDesktopWrap: {
-    width: 360,
-    flexShrink: 0,
-  },
-  chatStackedWrap: {
-    width: '100%',
+    justifyContent: 'center',
+    alignItems: 'center',
   },
 });
