@@ -1,12 +1,54 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
-import { subscribeKeyboardShortcuts, toggleElementFullscreen } from '../platform/browser';
+import {
+  subscribeFullscreenChange,
+  subscribeKeyboardShortcuts,
+  toggleElementFullscreen,
+} from '../platform/browser';
+import { readStorage, writeStorage } from '../platform/storage';
 import { colors, radii, sharedStyles } from '../styles/theme';
 import { formatBitrateKbps, formatHeightLabel } from '../utils/format';
 import { HlsVideoPlayer } from './HlsVideoPlayer';
+import {
+  CheckIcon,
+  ChevronDownIcon,
+  CloseIcon,
+  FullscreenIcon,
+  LiveSyncIcon,
+  PauseIcon,
+  PipIcon,
+  PlayIcon,
+  SlidersIcon,
+  StatsIcon,
+  TheaterIcon,
+  VolumeIcon,
+} from './Icons';
+import { VolumeSlider } from './VolumeSlider';
+
+const VOLUME_STORAGE_KEY = 'liveweb.volume';
+const MUTED_STORAGE_KEY = 'liveweb.muted';
+const QUALITY_HEIGHT_KEY = 'liveweb.preferredHeight';
+
+function readInitialVolume() {
+  const raw = readStorage(VOLUME_STORAGE_KEY, 'local');
+  const parsed = Number.parseFloat(raw);
+  if (Number.isFinite(parsed) && parsed >= 0 && parsed <= 1) return parsed;
+  return 0.8;
+}
+
+function readInitialMuted() {
+  return readStorage(MUTED_STORAGE_KEY, 'local') === 'true';
+}
+
+function readPreferredHeight() {
+  const raw = readStorage(QUALITY_HEIGHT_KEY, 'local');
+  if (!raw || raw === 'auto') return null;
+  const parsed = Number.parseInt(raw, 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+}
 
 /**
- * Video stage with 16:9 HLS player, standby/stats overlays, React Native quality picker, and theater/PiP/fullscreen controls.
+ * Minimalist video stage with unified React Native SVG controls, custom volume slider, and resolution picker.
  */
 export function VideoStage({ stream, theater, onToggleTheater }) {
   const status = stream?.status || 'offline';
@@ -18,15 +60,21 @@ export function VideoStage({ stream, theater, onToggleTheater }) {
     currentLevel: -1,
     autoLevelEnabled: true,
   });
-  const [selectedQuality, setSelectedQuality] = useState(-1);
+  const [preferredHeight, setPreferredHeight] = useState(readPreferredHeight);
   const [qualityMenuOpen, setQualityMenuOpen] = useState(false);
   const [showStats, setShowStats] = useState(false);
   const [latencySec, setLatencySec] = useState(null);
+  const [playing, setPlaying] = useState(false);
+  const [volume, setVolume] = useState(readInitialVolume);
+  const [muted, setMuted] = useState(readInitialMuted);
+  const [autoplayMuted, setAutoplayMuted] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
 
   useEffect(() => {
     if (status !== 'live') {
       setLatencySec(null);
-      setSelectedQuality(-1);
+      setPlaying(false);
+      setAutoplayMuted(false);
       return undefined;
     }
     const timer = setInterval(() => {
@@ -36,20 +84,86 @@ export function VideoStage({ stream, theater, onToggleTheater }) {
     return () => clearInterval(timer);
   }, [status]);
 
+  useEffect(() => subscribeFullscreenChange(setIsFullscreen), []);
+
   const toggleFullscreen = useCallback(async () => {
     await toggleElementFullscreen(frameRef);
   }, []);
 
-  useEffect(() => subscribeKeyboardShortcuts({
-    onMute: () => playerRef.current?.toggleMute(),
-    onFullscreen: () => void toggleFullscreen(),
-    onTheater: onToggleTheater,
-  }), [onToggleTheater, toggleFullscreen]);
+  const handleTogglePlay = useCallback(() => {
+    playerRef.current?.togglePlay();
+  }, []);
 
-  const sortedLevels = useMemo(
+  const handleToggleMute = useCallback(() => {
+    const nextMuted = !muted;
+    const nextVol = !nextMuted && volume === 0 ? 0.5 : volume;
+    setMuted(nextMuted);
+    setVolume(nextVol);
+    setAutoplayMuted(false);
+    writeStorage(MUTED_STORAGE_KEY, String(nextMuted), 'local');
+    writeStorage(VOLUME_STORAGE_KEY, String(nextVol), 'local');
+    playerRef.current?.setVolume(nextVol);
+    playerRef.current?.setMuted(nextMuted);
+  }, [muted, volume]);
+
+  const handleVolumeChange = useCallback((nextVal) => {
+    const clamped = Math.min(1, Math.max(0, nextVal));
+    const nextMuted = clamped === 0;
+    setVolume(clamped);
+    setMuted(nextMuted);
+    setAutoplayMuted(false);
+    writeStorage(VOLUME_STORAGE_KEY, String(clamped), 'local');
+    writeStorage(MUTED_STORAGE_KEY, String(nextMuted), 'local');
+    playerRef.current?.setVolume(clamped);
+  }, []);
+
+  const handleVolumeStep = useCallback(
+    (delta) => {
+      const base = muted ? 0 : volume;
+      handleVolumeChange(Math.round((base + delta) * 100) / 100);
+    },
+    [handleVolumeChange, muted, volume],
+  );
+
+  const handleAudioChange = useCallback(({ volume: nextVol, muted: nextMuted }) => {
+    if (Number.isFinite(nextVol)) setVolume(nextVol);
+    if (typeof nextMuted === 'boolean') setMuted(nextMuted);
+  }, []);
+
+  const handlePlaybackState = useCallback(({ playing: nextPlaying }) => {
+    setPlaying(Boolean(nextPlaying));
+  }, []);
+
+  useEffect(
+    () =>
+      subscribeKeyboardShortcuts({
+        onMute: handleToggleMute,
+        onFullscreen: () => void toggleFullscreen(),
+        onTheater: onToggleTheater,
+        onPlayPause: handleTogglePlay,
+        onVolumeStep: handleVolumeStep,
+      }),
+    [handleToggleMute, handleTogglePlay, handleVolumeStep, onToggleTheater, toggleFullscreen],
+  );
+
+  const sortedHlsLevels = useMemo(
     () => [...qualityState.levels].sort((a, b) => b.height - a.height),
     [qualityState.levels],
   );
+
+  const fallbackVariants = useMemo(
+    () => [...(stream?.variants || [])].sort((a, b) => (b.height || 0) - (a.height || 0)),
+    [stream?.variants],
+  );
+
+  const hasHlsLevels = sortedHlsLevels.length > 0;
+  const availableOptions = hasHlsLevels ? sortedHlsLevels : fallbackVariants;
+
+  const selectedLevelIndex = useMemo(() => {
+    if (!preferredHeight || !hasHlsLevels) return -1;
+    const match = sortedHlsLevels.find((lvl) => lvl.height === preferredHeight);
+    return match ? match.index : -1;
+  }, [hasHlsLevels, preferredHeight, sortedHlsLevels]);
 
   const activeTierLabel = useMemo(() => {
     if (qualityState.levels.length === 0) {
@@ -60,29 +174,74 @@ export function VideoStage({ stream, theater, onToggleTheater }) {
     return active ? `${prefix}${formatHeightLabel(active.height)}` : 'Auto';
   }, [qualityState, stream?.sourceHeight]);
 
-  const selectedLabel = useMemo(() => {
-    if (selectedQuality === -1) return 'Auto';
-    const match = sortedLevels.find((lvl) => lvl.index === selectedQuality);
-    return match ? formatHeightLabel(match.height) : 'Auto';
-  }, [selectedQuality, sortedLevels]);
+  const qualityButtonLabel = useMemo(() => {
+    if (!preferredHeight) return 'Auto';
+    return formatHeightLabel(preferredHeight);
+  }, [preferredHeight]);
 
-  const handleSelectQuality = (index) => {
-    setSelectedQuality(index);
+  const handleSelectResolution = (option) => {
+    if (!option) {
+      setPreferredHeight(null);
+      writeStorage(QUALITY_HEIGHT_KEY, 'auto', 'local');
+      playerRef.current?.setQualityLevel(-1);
+      setQualityMenuOpen(false);
+      return;
+    }
+    const nextHeight = option.height || null;
+    setPreferredHeight(nextHeight);
+    writeStorage(QUALITY_HEIGHT_KEY, nextHeight ? String(nextHeight) : 'auto', 'local');
+    if (hasHlsLevels && typeof option.index === 'number') {
+      playerRef.current?.setQualityLevel(option.index);
+    }
     setQualityMenuOpen(false);
-    playerRef.current?.setQualityLevel(index);
   };
 
-  const standbyBadge = status === 'starting' ? 'OBS Connected' : 'Waiting for OBS';
-  const standbyTitle = status === 'starting' ? 'Preparing adaptive stream…' : 'Stream is currently offline';
+  const standbyBadge = status === 'starting' ? 'OBS Connected' : 'Offline';
+  const standbyTitle =
+    status === 'starting' ? 'Preparing adaptive stream…' : 'Stream is currently offline';
   const standbyHint =
     status === 'starting'
-      ? 'Building 720p–4K HLS segments. Playback starts in a moment.'
-      : 'Playback will start automatically as soon as OBS Studio goes live.';
+      ? 'Building 720p–4K HLS segments. Playback starts shortly.'
+      : 'Playback starts automatically when OBS Studio goes live.';
+
+  const behindLive = latencySec !== null && latencySec >= 6;
+  const volumePercent = muted ? 0 : Math.round(volume * 100);
 
   return (
     <View style={styles.stageColumn}>
       <View ref={frameRef} style={styles.playerFrame}>
-        <HlsVideoPlayer ref={playerRef} status={status} onQualityState={setQualityState} />
+        <HlsVideoPlayer
+          ref={playerRef}
+          status={status}
+          volume={volume}
+          muted={muted}
+          preferredHeight={preferredHeight}
+          onQualityState={setQualityState}
+          onPlaybackState={handlePlaybackState}
+          onAudioChange={handleAudioChange}
+          onAutoplayMuted={setAutoplayMuted}
+        />
+
+        {status === 'live' ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={playing ? 'Pause stream' : 'Play stream'}
+            onPress={handleTogglePlay}
+            style={styles.videoTapSurface}
+          />
+        ) : null}
+
+        {status === 'live' && autoplayMuted ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Tap to unmute stream"
+            onPress={handleToggleMute}
+            style={({ pressed }) => [styles.unmutePill, pressed && sharedStyles.btnPressed]}
+          >
+            <VolumeIcon size={15} color={colors.text} muted />
+            <Text style={styles.unmutePillText}>Tap to unmute</Text>
+          </Pressable>
+        ) : null}
 
         {status !== 'live' ? (
           <View style={styles.standbyOverlay}>
@@ -115,47 +274,94 @@ export function VideoStage({ stream, theater, onToggleTheater }) {
 
       <View style={styles.controlBar}>
         <View style={styles.controlGroup}>
-          <Text style={styles.controlLabel}>Quality</Text>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Stream quality"
-            onPress={() => setQualityMenuOpen(true)}
-            style={({ pressed }) => [
-              styles.qualityTrigger,
-              pressed && sharedStyles.btnPressed,
-            ]}
+          <IconControlButton
+            label={playing ? 'Pause' : 'Play'}
+            disabled={status !== 'live'}
+            onPress={handleTogglePlay}
           >
-            <Text style={styles.qualityTriggerText}>{`${selectedLabel} ▾`}</Text>
-          </Pressable>
-          <Text style={styles.activeTierTag}>{activeTierLabel}</Text>
+            {playing ? <PauseIcon size={17} /> : <PlayIcon size={17} />}
+          </IconControlButton>
 
-          {latencySec !== null && latencySec >= 6 ? (
+          <View style={styles.volumeGroup}>
+            <IconControlButton
+              label={muted || volume === 0 ? 'Unmute' : 'Mute'}
+              onPress={handleToggleMute}
+            >
+              <VolumeIcon size={17} muted={muted} level={volume} />
+            </IconControlButton>
+            <VolumeSlider value={volume} muted={muted} onChange={handleVolumeChange} />
+            <Text style={styles.volumeReadout}>{`${volumePercent}%`}</Text>
+          </View>
+
+          {status === 'live' ? (
             <Pressable
               accessibilityRole="button"
+              accessibilityLabel={behindLive ? 'Jump to live edge' : 'At live edge'}
               onPress={() => playerRef.current?.jumpToLive()}
               style={({ pressed }) => [
-                sharedStyles.btn,
-                sharedStyles.btnAccent,
-                sharedStyles.btnSm,
+                styles.liveEdgeBtn,
+                behindLive && styles.liveEdgeBtnBehind,
                 pressed && sharedStyles.btnPressed,
               ]}
             >
-              <Text style={[sharedStyles.btnText, sharedStyles.btnTextSm, sharedStyles.btnAccentText]}>
-                Jump to Live
+              <LiveSyncIcon size={14} color={behindLive ? colors.liveText : colors.muted} />
+              <Text style={[styles.liveEdgeText, behindLive && styles.liveEdgeTextBehind]}>
+                {behindLive ? 'Jump to Live' : 'Live'}
               </Text>
             </Pressable>
           ) : null}
         </View>
 
         <View style={styles.controlGroup}>
-          <ControlButton
-            label="Stats"
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`Stream quality: ${qualityButtonLabel}`}
+            onPress={() => setQualityMenuOpen(true)}
+            style={({ hovered, pressed }) => [
+              styles.qualityTrigger,
+              hovered && sharedStyles.iconBtnHovered,
+              pressed && sharedStyles.btnPressed,
+            ]}
+          >
+            <SlidersIcon size={15} color={colors.muted} />
+            <Text style={styles.qualityTriggerText}>{qualityButtonLabel}</Text>
+            <ChevronDownIcon size={13} color={colors.muted} />
+          </Pressable>
+
+          <IconControlButton
+            label="Toggle stream stats"
             active={showStats}
             onPress={() => setShowStats((prev) => !prev)}
-          />
-          <ControlButton label="Theater" active={theater} onPress={onToggleTheater} />
-          <ControlButton label="PiP" onPress={() => void playerRef.current?.togglePiP()} />
-          <ControlButton label="Fullscreen" onPress={() => void toggleFullscreen()} />
+          >
+            <StatsIcon size={17} color={showStats ? colors.accentSoftText : colors.text} />
+          </IconControlButton>
+
+          <IconControlButton
+            label="Toggle theater mode"
+            active={theater}
+            onPress={onToggleTheater}
+          >
+            <TheaterIcon size={17} color={theater ? colors.accentSoftText : colors.text} />
+          </IconControlButton>
+
+          <IconControlButton
+            label="Toggle picture-in-picture"
+            onPress={() => void playerRef.current?.togglePiP()}
+          >
+            <PipIcon size={17} />
+          </IconControlButton>
+
+          <IconControlButton
+            label={isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}
+            active={isFullscreen}
+            onPress={() => void toggleFullscreen()}
+          >
+            <FullscreenIcon
+              size={17}
+              active={isFullscreen}
+              color={isFullscreen ? colors.accentSoftText : colors.text}
+            />
+          </IconControlButton>
         </View>
       </View>
 
@@ -167,23 +373,51 @@ export function VideoStage({ stream, theater, onToggleTheater }) {
       >
         <Pressable style={sharedStyles.modalBackdrop} onPress={() => setQualityMenuOpen(false)}>
           <Pressable style={styles.qualityModalCard} onPress={() => {}}>
-            <Text style={styles.qualityModalTitle}>Stream Quality</Text>
+            <View style={styles.qualityModalHeader}>
+              <Text style={styles.qualityModalTitle}>Stream Resolution</Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Close resolution menu"
+                onPress={() => setQualityMenuOpen(false)}
+                style={({ hovered, pressed }) => [
+                  sharedStyles.iconBtn,
+                  hovered && sharedStyles.iconBtnHovered,
+                  pressed && sharedStyles.btnPressed,
+                ]}
+              >
+                <CloseIcon size={16} color={colors.muted} />
+              </Pressable>
+            </View>
+
             <QualityOption
               label="Auto (Adaptive)"
-              selected={selectedQuality === -1}
-              onPress={() => handleSelectQuality(-1)}
+              sublabel={hasHlsLevels ? activeTierLabel : undefined}
+              selected={selectedLevelIndex === -1 && !preferredHeight}
+              onPress={() => handleSelectResolution(null)}
             />
-            {sortedLevels.map((lvl) => {
-              const mbps = lvl.bitrate ? ` · ${(lvl.bitrate / 1_000_000).toFixed(1)} Mbps` : '';
+
+            {availableOptions.map((lvl) => {
+              const mbps = lvl.bitrate ? `${(lvl.bitrate / 1_000_000).toFixed(1)} Mbps` : undefined;
+              const isSelected = preferredHeight === lvl.height || selectedLevelIndex === lvl.index;
               return (
                 <QualityOption
-                  key={lvl.index}
-                  label={`${formatHeightLabel(lvl.height)}${mbps}`}
-                  selected={selectedQuality === lvl.index}
-                  onPress={() => handleSelectQuality(lvl.index)}
+                  key={`${lvl.height}-${lvl.index ?? lvl.id ?? ''}`}
+                  label={formatHeightLabel(lvl.height)}
+                  sublabel={mbps}
+                  selected={isSelected}
+                  disabled={!hasHlsLevels}
+                  onPress={() => handleSelectResolution(lvl)}
                 />
               );
             })}
+
+            {!hasHlsLevels ? (
+              <Text style={styles.qualityHint}>
+                {status === 'live'
+                  ? 'Browser native HLS controls adaptive quality automatically.'
+                  : 'Resolution options activate automatically once live playback starts.'}
+              </Text>
+            ) : null}
           </Pressable>
         </Pressable>
       </Modal>
@@ -200,48 +434,49 @@ function StatRow({ label, value }) {
   );
 }
 
-function ControlButton({ label, active = false, onPress }) {
+function IconControlButton({ label, active = false, disabled = false, onPress, children }) {
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityState={{ selected: active }}
+      accessibilityLabel={label}
+      accessibilityState={{ selected: active, disabled }}
+      disabled={disabled}
       onPress={onPress}
-      style={({ pressed }) => [
-        sharedStyles.btn,
-        sharedStyles.btnGhost,
-        sharedStyles.btnSm,
-        active && sharedStyles.btnGhostActive,
-        pressed && sharedStyles.btnPressed,
+      style={({ hovered, pressed }) => [
+        sharedStyles.iconBtn,
+        active && sharedStyles.iconBtnActive,
+        hovered && !disabled && sharedStyles.iconBtnHovered,
+        disabled && styles.controlDisabled,
+        pressed && !disabled && sharedStyles.btnPressed,
       ]}
     >
-      <Text
-        style={[
-          sharedStyles.btnText,
-          sharedStyles.btnTextSm,
-          active && sharedStyles.btnGhostActiveText,
-        ]}
-      >
-        {label}
-      </Text>
+      {children}
     </Pressable>
   );
 }
 
-function QualityOption({ label, selected, onPress }) {
+function QualityOption({ label, sublabel, selected, disabled = false, onPress }) {
   return (
     <Pressable
       accessibilityRole="button"
+      accessibilityState={{ selected, disabled }}
+      disabled={disabled}
       onPress={onPress}
-      style={({ pressed }) => [
+      style={({ hovered, pressed }) => [
         styles.qualityOption,
         selected && styles.qualityOptionSelected,
-        pressed && sharedStyles.btnPressed,
+        hovered && !disabled && sharedStyles.iconBtnHovered,
+        disabled && styles.controlDisabled,
+        pressed && !disabled && sharedStyles.btnPressed,
       ]}
     >
-      <Text style={[styles.qualityOptionText, selected && styles.qualityOptionTextSelected]}>
-        {label}
-      </Text>
-      {selected ? <Text style={styles.qualityCheck}>✓</Text> : null}
+      <View style={styles.qualityOptionMeta}>
+        <Text style={[styles.qualityOptionText, selected && styles.qualityOptionTextSelected]}>
+          {label}
+        </Text>
+        {sublabel ? <Text style={styles.qualitySub}>{sublabel}</Text> : null}
+      </View>
+      {selected ? <CheckIcon size={16} color={colors.accentSoftText} /> : null}
     </Pressable>
   );
 }
@@ -262,15 +497,37 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.border,
   },
+  videoTapSurface: {
+    ...StyleSheet.absoluteFillObject,
+  },
+  unmutePill: {
+    position: 'absolute',
+    top: 12,
+    right: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingVertical: 7,
+    paddingHorizontal: 12,
+    borderRadius: radii.pill,
+    backgroundColor: colors.statsBg,
+    borderWidth: 1,
+    borderColor: colors.borderStrong,
+  },
+  unmutePillText: {
+    color: colors.text,
+    fontSize: 12,
+    fontWeight: '600',
+  },
   standbyOverlay: {
     ...StyleSheet.absoluteFillObject,
     justifyContent: 'center',
     alignItems: 'center',
     padding: 24,
-    backgroundColor: 'rgba(11, 13, 18, 0.92)',
+    backgroundColor: 'rgba(9, 11, 16, 0.92)',
   },
   standbyCard: {
-    maxWidth: 440,
+    maxWidth: 420,
     alignItems: 'center',
   },
   standbyBadge: {
@@ -283,21 +540,22 @@ const styles = StyleSheet.create({
     marginBottom: 10,
   },
   standbyBadgeText: {
-    fontSize: 12,
+    fontSize: 11,
+    fontWeight: '600',
     color: colors.muted,
   },
   standbyTitle: {
     color: colors.text,
-    fontSize: 20,
-    fontWeight: '700',
+    fontSize: 19,
+    fontWeight: '600',
     textAlign: 'center',
-    marginBottom: 8,
+    marginBottom: 6,
   },
   standbyHint: {
     color: colors.muted,
-    fontSize: 14,
+    fontSize: 13,
     textAlign: 'center',
-    lineHeight: 20,
+    lineHeight: 19,
   },
   statsOverlay: {
     position: 'absolute',
@@ -309,7 +567,7 @@ const styles = StyleSheet.create({
     borderRadius: radii.md,
     paddingVertical: 10,
     paddingHorizontal: 12,
-    minWidth: 220,
+    minWidth: 210,
     gap: 4,
   },
   statsRow: {
@@ -324,7 +582,7 @@ const styles = StyleSheet.create({
   statsValue: {
     color: colors.text,
     fontSize: 12,
-    fontWeight: '700',
+    fontWeight: '600',
     fontVariant: ['tabular-nums'],
   },
   controlBar: {
@@ -332,9 +590,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     flexWrap: 'wrap',
-    gap: 10,
-    paddingVertical: 10,
-    paddingHorizontal: 14,
+    gap: 8,
+    paddingVertical: 6,
+    paddingHorizontal: 10,
     backgroundColor: colors.surface,
     borderWidth: 1,
     borderColor: colors.border,
@@ -344,43 +602,83 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     flexWrap: 'wrap',
-    gap: 8,
+    gap: 4,
   },
-  controlLabel: {
+  volumeGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginRight: 4,
+  },
+  volumeReadout: {
     color: colors.muted,
-    fontSize: 13,
+    fontSize: 11,
+    minWidth: 32,
+    fontVariant: ['tabular-nums'],
   },
-  qualityTrigger: {
-    backgroundColor: colors.surface2,
+  liveEdgeBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingVertical: 5,
+    paddingHorizontal: 9,
+    borderRadius: radii.pill,
     borderWidth: 1,
     borderColor: colors.border,
-    borderRadius: radii.sm,
-    paddingVertical: 5,
+    backgroundColor: 'transparent',
+  },
+  liveEdgeBtnBehind: {
+    borderColor: colors.liveBorder,
+    backgroundColor: colors.liveBg,
+  },
+  liveEdgeText: {
+    color: colors.muted,
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  liveEdgeTextBehind: {
+    color: colors.liveText,
+  },
+  qualityTrigger: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    height: 34,
     paddingHorizontal: 10,
+    borderRadius: radii.sm,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface2,
+    marginRight: 2,
   },
   qualityTriggerText: {
     color: colors.text,
-    fontSize: 13,
-  },
-  activeTierTag: {
-    color: colors.muted,
     fontSize: 12,
+    fontWeight: '600',
+  },
+  controlDisabled: {
+    opacity: 0.45,
   },
   qualityModalCard: {
     width: '100%',
     maxWidth: 320,
     backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: colors.borderStrong,
     borderRadius: radii.lg,
     padding: 16,
     gap: 8,
   },
+  qualityModalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 4,
+  },
   qualityModalTitle: {
     color: colors.text,
     fontSize: 15,
-    fontWeight: '700',
-    marginBottom: 4,
+    fontWeight: '600',
   },
   qualityOption: {
     flexDirection: 'row',
@@ -396,6 +694,11 @@ const styles = StyleSheet.create({
   qualityOptionSelected: {
     borderColor: colors.accent,
   },
+  qualityOptionMeta: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
   qualityOptionText: {
     color: colors.text,
     fontSize: 13,
@@ -404,8 +707,14 @@ const styles = StyleSheet.create({
     color: colors.accentSoftText,
     fontWeight: '600',
   },
-  qualityCheck: {
-    color: colors.accentSoftText,
-    fontWeight: '700',
+  qualitySub: {
+    color: colors.muted,
+    fontSize: 11,
+  },
+  qualityHint: {
+    color: colors.muted,
+    fontSize: 11,
+    lineHeight: 16,
+    marginTop: 2,
   },
 });

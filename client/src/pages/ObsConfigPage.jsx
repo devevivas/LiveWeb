@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ArrowLeftIcon, CheckIcon, CopyIcon, LockIcon, SaveIcon } from '../components/Icons';
 import { copyToClipboard } from '../platform/clipboard';
 import { colors, radii, sharedStyles } from '../styles/theme';
 import { formatBitrateKbps, formatHeightLabel } from '../utils/format';
@@ -81,15 +82,18 @@ export default function ObsConfigPage({
         <View style={styles.headerLeft}>
           <Pressable
             accessibilityRole="button"
+            accessibilityLabel="Back to live stream"
             onPress={onNavigateViewer}
-            style={({ pressed }) => [
+            style={({ hovered, pressed }) => [
               sharedStyles.btn,
               sharedStyles.btnGhost,
               sharedStyles.btnSm,
+              hovered && sharedStyles.iconBtnHovered,
               pressed && sharedStyles.btnPressed,
             ]}
           >
-            <Text style={[sharedStyles.btnText, sharedStyles.btnTextSm]}>← Watch Live Stream</Text>
+            <ArrowLeftIcon size={15} color={colors.text} />
+            <Text style={[sharedStyles.btnText, sharedStyles.btnTextSm]}>Watch Stream</Text>
           </Pressable>
           <View style={styles.headerTitleStack}>
             <Text accessibilityRole="header" style={styles.pageTitle}>
@@ -121,15 +125,18 @@ export default function ObsConfigPage({
           {adminToken ? (
             <Pressable
               accessibilityRole="button"
+              accessibilityLabel="Lock admin"
               onPress={handleLock}
-              style={({ pressed }) => [
+              style={({ hovered, pressed }) => [
                 sharedStyles.btn,
                 sharedStyles.btnSecondary,
                 sharedStyles.btnSm,
+                hovered && sharedStyles.iconBtnHovered,
                 pressed && sharedStyles.btnPressed,
               ]}
             >
-              <Text style={[sharedStyles.btnText, sharedStyles.btnTextSm]}>Lock Admin</Text>
+              <LockIcon size={14} color={colors.text} />
+              <Text style={[sharedStyles.btnText, sharedStyles.btnTextSm]}>Lock</Text>
             </Pressable>
           ) : null}
         </View>
@@ -159,6 +166,7 @@ export default function ObsConfigPage({
               />
               <Pressable
                 accessibilityRole="button"
+                accessibilityLabel="Unlock admin configuration"
                 disabled={unlocking}
                 onPress={() => void handleUnlock()}
                 style={({ pressed }) => [
@@ -167,6 +175,7 @@ export default function ObsConfigPage({
                   pressed && sharedStyles.btnPressed,
                 ]}
               >
+                <LockIcon size={14} color={colors.text} unlocked />
                 <Text style={sharedStyles.btnText}>
                   {unlocking ? 'Unlocking...' : 'Unlock'}
                 </Text>
@@ -185,13 +194,9 @@ export default function ObsConfigPage({
 
               <View style={styles.copyList}>
                 {(adminObsInfo?.rtmpUrls || []).map((url) => (
-                  <CopyRow key={url} label="OBS Server URL" value={url} buttonLabel="Copy URL" />
+                  <CopyRow key={url} label="OBS Server URL" value={url} />
                 ))}
-                <CopyRow
-                  label="Stream Key"
-                  value={adminObsInfo?.streamKey || '—'}
-                  buttonLabel="Copy Key"
-                />
+                <CopyRow label="Stream Key" value={adminObsInfo?.streamKey || '—'} />
               </View>
 
               <View style={styles.guideBox}>
@@ -279,17 +284,7 @@ export default function ObsConfigPage({
               <View style={styles.actions}>
                 <Pressable
                   accessibilityRole="button"
-                  onPress={onNavigateViewer}
-                  style={({ pressed }) => [
-                    sharedStyles.btn,
-                    sharedStyles.btnGhost,
-                    pressed && sharedStyles.btnPressed,
-                  ]}
-                >
-                  <Text style={sharedStyles.btnText}>Open Viewer Page</Text>
-                </Pressable>
-                <Pressable
-                  accessibilityRole="button"
+                  accessibilityLabel="Save stream info"
                   disabled={savingMeta}
                   onPress={() => void handleSaveMeta()}
                   style={({ pressed }) => [
@@ -298,6 +293,7 @@ export default function ObsConfigPage({
                     pressed && sharedStyles.btnPressed,
                   ]}
                 >
+                  <SaveIcon size={14} color={colors.text} />
                   <Text style={sharedStyles.btnText}>
                     {savingMeta ? 'Saving...' : 'Save Stream Info'}
                   </Text>
@@ -311,7 +307,7 @@ export default function ObsConfigPage({
   );
 }
 
-function CopyRow({ label, value, buttonLabel }) {
+function CopyRow({ label, value }) {
   const [copied, setCopied] = useState(false);
 
   const handleCopy = async () => {
@@ -332,17 +328,19 @@ function CopyRow({ label, value, buttonLabel }) {
       </View>
       <Pressable
         accessibilityRole="button"
+        accessibilityLabel={`Copy ${label}`}
         onPress={() => void handleCopy()}
-        style={({ pressed }) => [
-          sharedStyles.btn,
-          sharedStyles.btnSecondary,
-          sharedStyles.btnSm,
+        style={({ hovered, pressed }) => [
+          sharedStyles.iconBtn,
+          hovered && sharedStyles.iconBtnHovered,
           pressed && sharedStyles.btnPressed,
         ]}
       >
-        <Text style={[sharedStyles.btnText, sharedStyles.btnTextSm]}>
-          {copied ? 'Copied' : buttonLabel}
-        </Text>
+        {copied ? (
+          <CheckIcon size={16} color={colors.accentSoftText} />
+        ) : (
+          <CopyIcon size={15} color={colors.text} />
+        )}
       </Pressable>
     </View>
   );
@@ -389,12 +387,12 @@ const styles = StyleSheet.create({
   },
   pageTitle: {
     color: colors.text,
-    fontSize: 18,
-    fontWeight: '700',
+    fontSize: 17,
+    fontWeight: '600',
   },
   pageSub: {
     color: colors.muted,
-    fontSize: 13,
+    fontSize: 12,
   },
   headerRight: {
     flexDirection: 'row',
@@ -405,7 +403,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    paddingVertical: 5,
+    paddingVertical: 4,
     paddingHorizontal: 10,
     borderRadius: radii.pill,
     backgroundColor: colors.surface2,
@@ -413,8 +411,8 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
   },
   statusDot: {
-    width: 8,
-    height: 8,
+    width: 7,
+    height: 7,
     borderRadius: 4,
   },
   statusChipText: {
@@ -426,7 +424,7 @@ const styles = StyleSheet.create({
   contentWrap: {
     padding: 20,
     width: '100%',
-    maxWidth: 1120,
+    maxWidth: 1080,
     alignSelf: 'center',
     gap: 16,
   },
@@ -447,15 +445,15 @@ const styles = StyleSheet.create({
     gap: 14,
   },
   authCard: {
-    maxWidth: 520,
+    maxWidth: 500,
     width: '100%',
     alignSelf: 'center',
     marginTop: 24,
   },
   cardTitle: {
     color: colors.text,
-    fontSize: 16,
-    fontWeight: '700',
+    fontSize: 15,
+    fontWeight: '600',
   },
   note: {
     color: colors.muted,
@@ -548,7 +546,7 @@ const styles = StyleSheet.create({
   },
   fieldLabel: {
     color: colors.muted,
-    fontSize: 13,
+    fontSize: 12,
   },
   savedText: {
     color: colors.accentSoftText,

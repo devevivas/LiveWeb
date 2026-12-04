@@ -1,27 +1,28 @@
 import { StyleSheet } from 'react-native';
 
 export const colors = {
-  bg: '#0b0d12',
-  surface: '#131722',
-  surface2: '#1b2130',
-  border: '#283044',
-  text: '#eef2ff',
-  muted: '#98a2b3',
+  bg: '#090b10',
+  surface: '#10131c',
+  surface2: '#161b26',
+  border: 'rgba(255, 255, 255, 0.08)',
+  borderStrong: 'rgba(255, 255, 255, 0.16)',
+  text: '#f1f5f9',
+  muted: '#8b95a7',
   accent: '#6366f1',
   accentHover: '#4f46e5',
   accentSoftText: '#c7d2fe',
   author: '#a5b4fc',
   live: '#ef4444',
-  liveBg: 'rgba(239, 68, 68, 0.16)',
-  liveBorder: 'rgba(239, 68, 68, 0.5)',
+  liveBg: 'rgba(239, 68, 68, 0.14)',
+  liveBorder: 'rgba(239, 68, 68, 0.42)',
   liveText: '#fecaca',
   warn: '#f59e0b',
   warnBg: 'rgba(245, 158, 11, 0.14)',
-  warnBorder: 'rgba(245, 158, 11, 0.45)',
+  warnBorder: 'rgba(245, 158, 11, 0.4)',
   warnText: '#fde68a',
   errorText: '#fca5a5',
-  overlay: 'rgba(5, 7, 11, 0.78)',
-  statsBg: 'rgba(11, 13, 18, 0.86)',
+  overlay: 'rgba(5, 7, 11, 0.8)',
+  statsBg: 'rgba(9, 11, 16, 0.84)',
 };
 
 export const radii = {
@@ -33,6 +34,8 @@ export const radii = {
 
 export const sharedStyles = StyleSheet.create({
   btn: {
+    flexDirection: 'row',
+    gap: 6,
     borderWidth: 1,
     borderColor: 'transparent',
     borderRadius: radii.sm,
@@ -43,7 +46,7 @@ export const sharedStyles = StyleSheet.create({
     justifyContent: 'center',
   },
   btnPressed: {
-    opacity: 0.84,
+    opacity: 0.78,
   },
   btnPrimary: {
     backgroundColor: colors.accent,
@@ -52,7 +55,7 @@ export const sharedStyles = StyleSheet.create({
     borderColor: colors.border,
   },
   btnAccent: {
-    backgroundColor: 'rgba(239, 68, 68, 0.2)',
+    backgroundColor: colors.liveBg,
     borderColor: colors.liveBorder,
   },
   btnGhost: {
@@ -61,14 +64,32 @@ export const sharedStyles = StyleSheet.create({
   },
   btnGhostActive: {
     borderColor: colors.accent,
+    backgroundColor: 'rgba(99, 102, 241, 0.12)',
   },
   btnSm: {
-    paddingVertical: 5,
+    paddingVertical: 6,
     paddingHorizontal: 10,
   },
   btnXs: {
-    paddingVertical: 3,
+    paddingVertical: 4,
     paddingHorizontal: 8,
+  },
+  iconBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: radii.sm,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'transparent',
+    borderWidth: 1,
+    borderColor: 'transparent',
+  },
+  iconBtnActive: {
+    backgroundColor: 'rgba(99, 102, 241, 0.16)',
+    borderColor: 'rgba(99, 102, 241, 0.45)',
+  },
+  iconBtnHovered: {
+    backgroundColor: 'rgba(255, 255, 255, 0.06)',
   },
   btnText: {
     color: colors.text,
@@ -111,10 +132,10 @@ export const sharedStyles = StyleSheet.create({
   },
   modalCard: {
     width: '100%',
-    maxWidth: 440,
+    maxWidth: 420,
     backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: colors.borderStrong,
     borderRadius: radii.lg,
     padding: 20,
     gap: 14,

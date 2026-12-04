@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, StyleSheet, Text, View } from 'react-native';
 import { colors, radii } from '../styles/theme';
 import { formatDuration, formatHeightLabel } from '../utils/format';
 
 /**
- * Top bar displaying stream status, title/subtitle, resolution, uptime, and live viewer count.
+ * Minimalist top bar showing stream status, title/subtitle, and a clean inline metadata summary.
  * @param {{ stream: object | null }} props
  */
 export function TopBar({ stream }) {
@@ -39,38 +39,38 @@ export function TopBar({ stream }) {
   }, [stream?.startedAt]);
 
   const statusLabel = status === 'live' ? 'LIVE' : status === 'starting' ? 'CONNECTING' : 'OFFLINE';
-  const pillStyle =
-    status === 'live'
-      ? styles.pillLive
-      : status === 'starting'
-        ? styles.pillStarting
-        : styles.pillOffline;
-  const pillTextStyle =
-    status === 'live'
-      ? styles.pillTextLive
-      : status === 'starting'
-        ? styles.pillTextStarting
-        : styles.pillTextOffline;
   const dotColor =
     status === 'live' ? colors.live : status === 'starting' ? colors.warn : colors.muted;
+  const statusTextColor =
+    status === 'live' ? colors.liveText : status === 'starting' ? colors.warnText : colors.muted;
 
-  const resolutionLabel = stream?.sourceHeight
-    ? stream.variants?.length > 1
-      ? `Up to ${formatHeightLabel(stream.sourceHeight)}`
-      : formatHeightLabel(stream.sourceHeight)
-    : null;
+  const metaLine = useMemo(() => {
+    const parts = [];
+    if (stream?.sourceHeight) {
+      parts.push(
+        stream.variants?.length > 1
+          ? `Up to ${formatHeightLabel(stream.sourceHeight)}`
+          : formatHeightLabel(stream.sourceHeight),
+      );
+    }
+    if (stream?.startedAt) {
+      parts.push(uptimeText);
+    }
+    parts.push(`${stream?.viewerCount ?? 0} watching`);
+    return parts.join('  ·  ');
+  }, [stream?.sourceHeight, stream?.startedAt, stream?.variants?.length, stream?.viewerCount, uptimeText]);
 
   return (
     <View style={styles.topbar}>
       <View style={styles.titleGroup}>
-        <View style={[styles.statusPill, pillStyle]}>
+        <View style={[styles.statusBadge, status === 'live' && styles.statusBadgeLive]}>
           <Animated.View
             style={[
               styles.statusDot,
               { backgroundColor: dotColor, opacity: status === 'live' ? pulseAnim : 1 },
             ]}
           />
-          <Text style={[styles.statusText, pillTextStyle]}>{statusLabel}</Text>
+          <Text style={[styles.statusText, { color: statusTextColor }]}>{statusLabel}</Text>
         </View>
 
         <View style={styles.titleStack}>
@@ -83,23 +83,7 @@ export function TopBar({ stream }) {
         </View>
       </View>
 
-      <View style={styles.metaGroup}>
-        {resolutionLabel ? (
-          <View style={styles.metaChip}>
-            <Text style={styles.metaChipText}>{resolutionLabel}</Text>
-          </View>
-        ) : null}
-
-        {stream?.startedAt ? (
-          <View style={styles.metaChip}>
-            <Text style={styles.metaChipText}>{uptimeText}</Text>
-          </View>
-        ) : null}
-
-        <View style={styles.metaChip}>
-          <Text style={styles.metaChipText}>{`${stream?.viewerCount ?? 0} watching`}</Text>
-        </View>
-      </View>
+      <Text style={styles.metaSummary}>{metaLine}</Text>
     </View>
   );
 }
@@ -110,7 +94,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     flexWrap: 'wrap',
-    gap: 14,
+    gap: 12,
     paddingVertical: 12,
     paddingHorizontal: 20,
     backgroundColor: colors.surface,
@@ -120,34 +104,28 @@ const styles = StyleSheet.create({
   titleGroup: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 14,
+    gap: 12,
     flexShrink: 1,
     minWidth: 0,
   },
-  statusPill: {
+  statusBadge: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 7,
-    paddingVertical: 5,
-    paddingHorizontal: 11,
+    gap: 6,
+    paddingVertical: 4,
+    paddingHorizontal: 9,
     borderRadius: radii.pill,
-    borderWidth: 1,
-  },
-  pillOffline: {
     backgroundColor: colors.surface2,
+    borderWidth: 1,
     borderColor: colors.border,
   },
-  pillStarting: {
-    backgroundColor: colors.warnBg,
-    borderColor: colors.warnBorder,
-  },
-  pillLive: {
+  statusBadgeLive: {
     backgroundColor: colors.liveBg,
     borderColor: colors.liveBorder,
   },
   statusDot: {
-    width: 8,
-    height: 8,
+    width: 7,
+    height: 7,
     borderRadius: 4,
   },
   statusText: {
@@ -155,45 +133,22 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     letterSpacing: 0.7,
   },
-  pillTextOffline: {
-    color: colors.text,
-  },
-  pillTextStarting: {
-    color: colors.warnText,
-  },
-  pillTextLive: {
-    color: colors.liveText,
-  },
   titleStack: {
     flexShrink: 1,
     minWidth: 0,
   },
   title: {
     color: colors.text,
-    fontSize: 17,
-    fontWeight: '700',
-    lineHeight: 21,
+    fontSize: 16,
+    fontWeight: '600',
+    lineHeight: 20,
   },
   subtitle: {
     color: colors.muted,
-    fontSize: 13,
+    fontSize: 12,
     marginTop: 2,
   },
-  metaGroup: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flexWrap: 'wrap',
-    gap: 8,
-  },
-  metaChip: {
-    paddingVertical: 5,
-    paddingHorizontal: 10,
-    borderRadius: radii.sm,
-    backgroundColor: colors.surface2,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  metaChipText: {
+  metaSummary: {
     color: colors.muted,
     fontSize: 12,
     fontVariant: ['tabular-nums'],
